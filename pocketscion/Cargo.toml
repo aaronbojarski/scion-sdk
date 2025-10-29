@@ -62,6 +62,9 @@ url = { workspace = true }
 utoipa = { workspace = true, features = ["yaml", "time"] }
 utoipa-axum = { workspace = true }
 utoipa-redoc = { workspace = true, features = ["axum"] }
+quiche = "0.24.6"
+ring = "0.17.14"
+rcgen.workspace = true
 
 [dev-dependencies]
 endhost-api-client = { workspace = true }
