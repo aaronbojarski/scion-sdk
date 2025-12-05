@@ -124,17 +124,29 @@ impl AclPolicy {
     ///
     /// Returns true if the path is allowed
     pub fn matches(&self, path: &[PathPolicyHop]) -> bool {
-        for entry in &self.entries {
-            for hop in path {
+        let mut needs_default = false;
+
+        for hop in path {
+            let mut hop_allowed = false;
+
+            for entry in &self.entries {
                 match entry.matches(hop) {
-                    AclMatchResult::Allow => return true,
+                    AclMatchResult::Allow => {
+                        hop_allowed = true;
+                        break;
+                    }
                     AclMatchResult::Deny => return false,
                     AclMatchResult::Impartial => {}
                 }
             }
+
+            // If no entry matched, we need to apply the default action
+            if !hop_allowed {
+                needs_default = true;
+            }
         }
 
-        matches!(self.default, AclEntryOperator::Allow)
+        !needs_default || matches!(self.default, AclEntryOperator::Allow)
     }
 }
 impl FromStr for AclPolicy {
@@ -265,6 +277,7 @@ mod test {
     use super::*;
     mod acl_policy {
         use super::*;
+        use crate::address::IsdAsn;
 
         fn expect_parse(s: &str) -> AclPolicy {
             AclPolicy::parse(s).unwrap_or_else(|_| panic!("Should parse: {s}"))
@@ -296,6 +309,39 @@ mod test {
             expect_parse_fail("+ +"); // Missing hop predicate
             expect_parse_fail("- 1 + -"); // Missing hop predicate
             expect_parse_fail("- 0-0 + 2 +"); // Wildcard not last
+        }
+
+        #[test]
+        fn matches_acl_policy() {
+            let path = vec![
+                PathPolicyHop {
+                    isd_asn: IsdAsn::from_str("1-1").unwrap(),
+                    ingress: None,
+                    egress: Some(1),
+                },
+                PathPolicyHop {
+                    isd_asn: IsdAsn::from_str("2-1").unwrap(),
+                    ingress: Some(2),
+                    egress: Some(3),
+                },
+                PathPolicyHop {
+                    isd_asn: IsdAsn::from_str("3-1").unwrap(),
+                    ingress: Some(4),
+                    egress: None,
+                },
+            ];
+
+            let acl_allow = AclPolicy::parse("+").unwrap(); // Allow all
+            let acl_deny = AclPolicy::parse("-").unwrap(); // Deny all
+            let acl_1 = AclPolicy::parse("+ 1 + 2 - 3 +").unwrap(); // Disallow one hop
+            let acl_2 = AclPolicy::parse("+ 1 + 2-1#2,3 + 3 -").unwrap(); // Allow all hops on path but default deny
+            let acl_3 = AclPolicy::parse("+ 3 -").unwrap(); // Allow one of the hops only with default deny
+
+            assert!(acl_allow.matches(&path));
+            assert!(!acl_deny.matches(&path));
+            assert!(!acl_1.matches(&path));
+            assert!(acl_2.matches(&path));
+            assert!(!acl_3.matches(&path));
         }
     }
 }
