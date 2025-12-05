@@ -35,12 +35,18 @@ impl InterfacePredicate {
     }
 
     /// Checks if given interface matches the predicate
-    pub fn matches(&self, interface: u16) -> bool {
+    pub fn matches(&self, interface: Option<u16>) -> bool {
+        let Some(interface) = interface else {
+            return false;
+        };
         self.is_wildcard() || self.0 == interface
     }
 
     /// Checks if any item in the given collection matches the predicate
-    pub fn matches_any_in<'c>(&self, collection: impl IntoIterator<Item = &'c u16>) -> bool {
+    pub fn matches_any_in<'c>(
+        &self,
+        collection: impl IntoIterator<Item = &'c Option<u16>>,
+    ) -> bool {
         collection.into_iter().any(|h| self.matches(*h))
     }
 
@@ -91,7 +97,12 @@ impl HopPredicate {
     }
 
     /// Checks if the Hop Predicate matches the given hop
-    pub fn matches(&self, hop_isd_asn: IsdAsn, hop_ingress: u16, hop_egress: u16) -> bool {
+    pub fn matches(
+        &self,
+        hop_isd_asn: IsdAsn,
+        hop_ingress: Option<u16>,
+        hop_egress: Option<u16>,
+    ) -> bool {
         self.isd.matches(hop_isd_asn.isd())
             && self
                 .asn
@@ -198,7 +209,7 @@ impl InterfacesPredicate {
     }
 
     /// Checks if given ingress and egress matches the predicate
-    pub fn matches(&self, hop_ingress: u16, hop_egress: u16) -> bool {
+    pub fn matches(&self, hop_ingress: Option<u16>, hop_egress: Option<u16>) -> bool {
         match self {
             InterfacesPredicate::Either(any) => any.matches(hop_ingress) || any.matches(hop_egress),
             InterfacesPredicate::Both { ingress, egress } => {
@@ -263,9 +274,9 @@ pub struct PathPolicyHop {
     /// The ISD-ASN of the hop
     pub isd_asn: IsdAsn,
     /// The ingress interface of the hop
-    pub ingress: u16,
+    pub ingress: Option<u16>,
     /// The egress interface of the hop
-    pub egress: u16,
+    pub egress: Option<u16>,
 }
 impl PathPolicyHop {
     /// Checks if the hop matches the given predicate
@@ -285,13 +296,26 @@ impl PathPolicyHop {
             return Err("Path metadata has no interfaces");
         };
 
-        let (interfaces, remainder) = interfaces.as_chunks::<2>();
+        if interfaces.len() < 2 {
+            // A valid path must have at least two interfaces (src egress, dst ingress)
+            return Err("Path metadata has less than two interfaces");
+        }
+
+        let src_egress = interfaces[0];
+        let dst_ingress = interfaces[interfaces.len() - 1];
+
+        let (interfaces, remainder) = interfaces[1..interfaces.len() - 1].as_chunks::<2>();
         if !remainder.is_empty() {
             // Interfaces should always be in pairs - this is wrong
             return Err("Path metadata has an odd number of interfaces");
         }
 
         let mut path_hops: Vec<PathPolicyHop> = Vec::with_capacity(interfaces.len());
+        path_hops.push(PathPolicyHop {
+            isd_asn: src_egress.isd_asn,
+            ingress: None,
+            egress: Some(src_egress.id),
+        });
         for [ingress, egress] in interfaces {
             if ingress.isd_asn != egress.isd_asn {
                 return Err("Path contains a hop with interfaces in different Isd-Asn's");
@@ -299,10 +323,15 @@ impl PathPolicyHop {
 
             path_hops.push(PathPolicyHop {
                 isd_asn: ingress.isd_asn,
-                ingress: ingress.id,
-                egress: egress.id,
+                ingress: Some(ingress.id),
+                egress: Some(egress.id),
             });
         }
+        path_hops.push(PathPolicyHop {
+            isd_asn: dst_ingress.isd_asn,
+            ingress: Some(dst_ingress.id),
+            egress: None,
+        });
 
         Ok(path_hops)
     }

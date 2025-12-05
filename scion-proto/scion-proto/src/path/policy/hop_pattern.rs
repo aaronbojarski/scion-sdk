@@ -205,12 +205,10 @@ mod tests {
     // Each tuple: (isd_asn_str, ingress, egress)
     fn hops(spec: &[&str]) -> Vec<PathPolicyHop> {
         spec.iter()
-            .map(|s| {
-                PathPolicyHop {
-                    isd_asn: IsdAsn::from_str(s).expect("valid IsdAsn"),
-                    ingress: 0,
-                    egress: 0,
-                }
+            .map(|s| PathPolicyHop {
+                isd_asn: IsdAsn::from_str(s).expect("valid IsdAsn"),
+                ingress: Some(0),
+                egress: Some(0),
             })
             .collect()
     }
@@ -828,11 +826,9 @@ pub mod parser {
                             "AND operator '&' is not supported".into(),
                         ));
                     }
-                    Some(TokenKind::Or) => {
-                        (OR_BIND_POWER, Grouping::LeftToRight, |lhse, rhse| {
-                            HopPatternExpression::Or(Box::new(lhse), Box::new(rhse))
-                        })
-                    }
+                    Some(TokenKind::Or) => (OR_BIND_POWER, Grouping::LeftToRight, |lhse, rhse| {
+                        HopPatternExpression::Or(Box::new(lhse), Box::new(rhse))
+                    }),
                     // No infix => expression complete
                     _ => break,
                 };
@@ -960,14 +956,12 @@ pub mod parser {
                 TokenKind::QMark,
             ]);
             match expr {
-                HopPatternExpression::Optional(inner) => {
-                    match *inner {
-                        HopPatternExpression::HopPredicate(_) => {}
-                        ref other => {
-                            panic!("Expected HopPredicate inside Optional, got: {other:?}")
-                        }
+                HopPatternExpression::Optional(inner) => match *inner {
+                    HopPatternExpression::HopPredicate(_) => {}
+                    ref other => {
+                        panic!("Expected HopPredicate inside Optional, got: {other:?}")
                     }
-                }
+                },
                 other => panic!("Expected Optional, got: {other:?}"),
             }
         }
@@ -977,14 +971,12 @@ pub mod parser {
             let expr =
                 parse_single_expression(vec![TokenKind::HopPredicate("1".into()), TokenKind::Plus]);
             match expr {
-                HopPatternExpression::OneOrMore(inner) => {
-                    match *inner {
-                        HopPatternExpression::HopPredicate(_) => {}
-                        ref other => {
-                            panic!("Expected HopPredicate inside OneOrMore, got: {other:?}")
-                        }
+                HopPatternExpression::OneOrMore(inner) => match *inner {
+                    HopPatternExpression::HopPredicate(_) => {}
+                    ref other => {
+                        panic!("Expected HopPredicate inside OneOrMore, got: {other:?}")
                     }
-                }
+                },
                 other => panic!("Expected OneOrMore, got: {other:?}"),
             }
         }
@@ -994,14 +986,12 @@ pub mod parser {
             let expr =
                 parse_single_expression(vec![TokenKind::HopPredicate("1".into()), TokenKind::Star]);
             match expr {
-                HopPatternExpression::ZeroOrMore(inner) => {
-                    match *inner {
-                        HopPatternExpression::HopPredicate(_) => {}
-                        ref other => {
-                            panic!("Expected HopPredicate inside ZeroOrMore, got: {other:?}")
-                        }
+                HopPatternExpression::ZeroOrMore(inner) => match *inner {
+                    HopPatternExpression::HopPredicate(_) => {}
+                    ref other => {
+                        panic!("Expected HopPredicate inside ZeroOrMore, got: {other:?}")
                     }
-                }
+                },
                 other => panic!("Expected ZeroOrMore, got: {other:?}"),
             }
         }
@@ -1016,30 +1006,22 @@ pub mod parser {
             ]);
 
             match expr {
-                HopPatternExpression::ZeroOrMore(inner1) => {
-                    match *inner1 {
-                        HopPatternExpression::OneOrMore(inner2) => {
-                            match *inner2 {
-                                HopPatternExpression::Optional(inner3) => {
-                                    match *inner3 {
-                                        HopPatternExpression::HopPredicate(_) => {}
-                                        ref other => {
-                                            panic!(
-                                                "Expected HopPredicate inside Optional, got: {other:?}"
-                                            )
-                                        }
-                                    }
-                                }
-                                ref other => {
-                                    panic!("Expected Optional inside OneOrMore, got: {other:?}")
-                                }
+                HopPatternExpression::ZeroOrMore(inner1) => match *inner1 {
+                    HopPatternExpression::OneOrMore(inner2) => match *inner2 {
+                        HopPatternExpression::Optional(inner3) => match *inner3 {
+                            HopPatternExpression::HopPredicate(_) => {}
+                            ref other => {
+                                panic!("Expected HopPredicate inside Optional, got: {other:?}")
                             }
-                        }
+                        },
                         ref other => {
-                            panic!("Expected OneOrMore inside ZeroOrMore, got: {other:?}")
+                            panic!("Expected Optional inside OneOrMore, got: {other:?}")
                         }
+                    },
+                    ref other => {
+                        panic!("Expected OneOrMore inside ZeroOrMore, got: {other:?}")
                     }
-                }
+                },
                 other => panic!("Expected ZeroOrMore at root, got: {other:?}"),
             }
         }
